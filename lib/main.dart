@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 
+import 'android_widget.dart';
 import 'background_audio.dart';
 import 'desktop_shell.dart';
 import 'library_store.dart';
@@ -28,6 +29,7 @@ Future<void> main() async {
     await shell.init();
   } else if (Platform.isAndroid) {
     await initBackgroundAudio(player);
+    await initAndroidWidget(player);
   }
   runApp(NaradaApp(player: player, shell: shell));
 }

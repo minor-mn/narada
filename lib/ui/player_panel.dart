@@ -45,7 +45,7 @@ class PlayerPanel extends StatelessWidget {
                     onPressed: onOpenFiles,
                   ),
                   IconButton(
-                    tooltip: 'Edit playlists',
+                    tooltip: 'Playlists',
                     icon: const Icon(Icons.queue_music_rounded),
                     onPressed: onEditPlaylists,
                   ),

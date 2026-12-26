@@ -2,6 +2,8 @@
 
 An mp3 player that lives in the macOS menu bar, written in Flutter / Dart. It also runs on Android.
 
+![Narada](screen-shot.webp)
+
 ## Install (macOS)
 
 ```bash
