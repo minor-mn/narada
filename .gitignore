@@ -1,0 +1,61 @@
+# Flutter / Dart / Pub
+**/doc/api/
+**/ios/Flutter/.last_build_id
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.pub-cache/
+.pub/
+/build/
+/coverage/
+app.*.symbols
+app.*.map.json
+
+# Android
+/android/app/debug
+/android/app/profile
+/android/app/release
+android/key.properties
+android/local.properties
+
+# macOS / Xcode
+.DS_Store
+.build/
+.swiftpm/
+**/xcuserdata/
+
+# リリース用の一時ファイル
+/narada/
+/narada.zip
+
+# 証明書・秘密情報
+*.p12
+*.pem
+*.key
+*.jks
+*.keystore
+*.mobileprovision
+.env
+.env.*
+
+# AI ツール
+.claude/
+
+# エディタ / IDE
+*.iml
+*.ipr
+*.iws
+*.swp
+*~
+.idea/
+.vscode/
+.atom/
+.history
+
+# その他
+*.class
+*.log
+*.pyc
+.buildlog/
+.svn/
+migrate_working_dir/

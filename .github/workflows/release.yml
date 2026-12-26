@@ -1,0 +1,69 @@
+# GitHub の Releases でタグを選んで Release を公開すると、そのタグが指すコミットから .app を作って zip にし、その Release に添付する。
+# タグを push しただけでは何もしない。
+name: release
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      # Release のタグが指すコミットを取り出す。
+      # make-app.sh が git describe でバージョンを決めるので、タグを含めて全部取る。
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.0'
+          channel: 'stable'
+          cache: true
+
+      - name: Build app
+        run: sh scripts/make-app.sh
+
+      # Dr.Nitrovic の自己署名証明書でバンドル全体に署名する。
+      # Secrets の SIGNING_CERT_P12（.p12 を base64 にしたもの）を一時キーチェーンに読み込み、そのキーチェーンだけから証明書を探す。
+      - name: Sign with Dr.Nitrovic
+        env:
+          P12_BASE64: ${{ secrets.SIGNING_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.SIGNING_CERT_PASSWORD }}
+        run: |
+          kc="$RUNNER_TEMP/signing.keychain-db"
+          kc_pass=$(openssl rand -base64 24)
+          printf %s "$P12_BASE64" | base64 -d > "$RUNNER_TEMP/signing.p12"
+          security create-keychain -p "$kc_pass" "$kc"
+          security set-keychain-settings -lut 21600 "$kc"
+          security unlock-keychain -p "$kc_pass" "$kc"
+          security import "$RUNNER_TEMP/signing.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$kc_pass" "$kc" >/dev/null
+          rm "$RUNNER_TEMP/signing.p12"
+          codesign --force --deep --preserve-metadata=entitlements --keychain "$kc" -s "Dr.Nitrovic" build/macos/Build/Products/Release/Narada.app
+          codesign -dvv build/macos/Build/Products/Release/Narada.app
+          codesign --verify --deep --strict build/macos/Build/Products/Release/Narada.app
+
+      # 失敗したときも一時キーチェーンを消す。
+      - name: Delete signing keychain
+        if: always()
+        run: security delete-keychain "$RUNNER_TEMP/signing.keychain-db" || true
+
+      # アプリと install.sh を1つのフォルダーにまとめる。
+      # install.sh が releases/latest/download/narada.zip から取れるよう、名前にバージョンを入れない。
+      - name: Zip app
+        run: |
+          mkdir narada
+          cp -R build/macos/Build/Products/Release/Narada.app scripts/install.sh narada/
+          ditto -c -k --keepParent narada narada.zip
+
+      # 公開した Release に添付する（同じ名前のファイルがあれば置き換える）。
+      - name: Upload to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" narada.zip --clobber
