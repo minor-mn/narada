@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../player_controller.dart';
 import '../theme.dart';
@@ -44,30 +45,50 @@ class PlayerPanel extends StatelessWidget {
                     onPressed: onOpenFiles,
                   ),
                   IconButton(
-                    tooltip: 'Edit playlists',
+                    tooltip: 'Playlists',
                     icon: const Icon(Icons.queue_music_rounded),
                     onPressed: onEditPlaylists,
                   ),
                 ],
               ),
               const SizedBox(height: 6),
-              Text(
-                track?.title ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+              _EditableTagLine(
+                key: const ValueKey('track-title-field'),
+                trackId: track?.id,
+                displayText: track?.title ?? '',
+                editValue: track?.title ?? '',
+                hintText: 'Title',
+                tooltip: 'Click to edit title',
                 style: text.titleMedium?.copyWith(
                   color: AppColors.glow,
                   fontWeight: FontWeight.w600,
                 ),
+                onSave: track == null
+                    ? null
+                    : (value) => player.updateTrackTags(
+                        track,
+                        title: value,
+                        artist: track.artist,
+                      ),
               ),
               const SizedBox(height: 2),
-              Text(
-                track == null
+              _EditableTagLine(
+                key: const ValueKey('track-artist-field'),
+                trackId: track?.id,
+                displayText: track == null
                     ? ''
                     : (track.artist.isEmpty ? 'Unknown artist' : track.artist),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
+                editValue: track?.artist ?? '',
+                hintText: 'Artist',
+                tooltip: 'Click to edit artist',
                 style: text.bodySmall?.copyWith(color: AppColors.accent),
+                onSave: track == null
+                    ? null
+                    : (value) => player.updateTrackTags(
+                        track,
+                        title: track.title,
+                        artist: value,
+                      ),
               ),
               const SizedBox(height: 12),
               _SeekBar(player: player),
@@ -75,6 +96,10 @@ class PlayerPanel extends StatelessWidget {
               Stack(
                 alignment: Alignment.center,
                 children: [
+                  Align(
+                    alignment: Alignment.bottomLeft,
+                    child: _VolumeControl(player: player),
+                  ),
                   TransportButtons(player: player),
                   Align(
                     alignment: Alignment.bottomRight,
@@ -323,6 +348,276 @@ class _SmallToggle extends StatelessWidget {
       color: active ? AppColors.glow : AppColors.accent.withValues(alpha: 0.55),
       icon: Icon(icon),
       onPressed: onPressed,
+    );
+  }
+}
+
+/// Volume icon at the bottom left that pops up a vertical slider above it.
+class _VolumeControl extends StatefulWidget {
+  const _VolumeControl({required this.player});
+
+  final PlayerController player;
+
+  @override
+  State<_VolumeControl> createState() => _VolumeControlState();
+}
+
+class _VolumeControlState extends State<_VolumeControl> {
+  final _overlay = OverlayPortalController();
+  final _link = LayerLink();
+
+  IconData _volumeIcon(double volume) {
+    if (volume <= 0.001) return Icons.volume_off_rounded;
+    if (volume < 0.5) return Icons.volume_down_rounded;
+    return Icons.volume_up_rounded;
+  }
+
+  void _toggle() {
+    setState(() {
+      if (_overlay.isShowing) {
+        _overlay.hide();
+      } else {
+        _overlay.show();
+      }
+    });
+  }
+
+  void _close() {
+    if (!_overlay.isShowing) return;
+    setState(() => _overlay.hide());
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final volume = widget.player.volume;
+    final percent = (volume * 100).round();
+    return OverlayPortal(
+      controller: _overlay,
+      overlayChildBuilder: (context) => Stack(
+        children: [
+          Positioned.fill(
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onTap: _close,
+            ),
+          ),
+          CompositedTransformFollower(
+            link: _link,
+            showWhenUnlinked: false,
+            targetAnchor: Alignment.topCenter,
+            followerAnchor: Alignment.bottomCenter,
+            offset: const Offset(0, -6),
+            child: ListenableBuilder(
+              listenable: widget.player,
+              builder: (context, _) {
+                final v = widget.player.volume;
+                return Material(
+                  color: Colors.transparent,
+                  child: Container(
+                    key: const ValueKey('volume-popup'),
+                    width: 34,
+                    height: 124,
+                    padding: const EdgeInsets.symmetric(vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xEC16073A),
+                      borderRadius: BorderRadius.circular(17),
+                      border: Border.all(
+                        color: AppColors.accent.withValues(alpha: 0.35),
+                      ),
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.5),
+                          blurRadius: 12,
+                          offset: const Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: RotatedBox(
+                      quarterTurns: 3,
+                      child: Slider(
+                        key: const ValueKey('volume-slider'),
+                        value: v,
+                        onChanged: widget.player.setVolume,
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+      child: CompositedTransformTarget(
+        link: _link,
+        child: _SmallToggle(
+          icon: _volumeIcon(volume),
+          tooltip: 'Volume: $percent%',
+          active: _overlay.isShowing,
+          onPressed: _toggle,
+        ),
+      ),
+    );
+  }
+}
+
+/// Single-line track metadata (title or artist) that switches to an inline
+/// text field when tapped and writes changes back to the mp3 file.
+class _EditableTagLine extends StatefulWidget {
+  const _EditableTagLine({
+    super.key,
+    required this.trackId,
+    required this.displayText,
+    required this.editValue,
+    required this.hintText,
+    required this.tooltip,
+    required this.style,
+    required this.onSave,
+  });
+
+  final String? trackId;
+  final String displayText;
+  final String editValue;
+  final String hintText;
+  final String tooltip;
+  final TextStyle? style;
+  final Future<void> Function(String value)? onSave;
+
+  @override
+  State<_EditableTagLine> createState() => _EditableTagLineState();
+}
+
+class _EditableTagLineState extends State<_EditableTagLine> {
+  late final TextEditingController _controller = TextEditingController();
+  late final FocusNode _focusNode = FocusNode(onKeyEvent: _handleKeyEvent);
+  bool _editing = false;
+  bool _saving = false;
+  bool _cancelled = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChange);
+  }
+
+  @override
+  void didUpdateWidget(covariant _EditableTagLine oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.trackId != oldWidget.trackId && _editing) {
+      _editing = false;
+      _cancelled = true;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_onFocusChange);
+    _focusNode.dispose();
+    _controller.dispose();
+    super.dispose();
+  }
+
+  KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      _cancel();
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  void _onFocusChange() {
+    if (!_focusNode.hasFocus && _editing && !_cancelled && !_saving) {
+      _commit();
+    }
+  }
+
+  void _startEditing() {
+    if (widget.onSave == null || _editing) return;
+    _cancelled = false;
+    _controller.text = widget.editValue;
+    _controller.selection = TextSelection(
+      baseOffset: 0,
+      extentOffset: _controller.text.length,
+    );
+    setState(() => _editing = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _editing) _focusNode.requestFocus();
+    });
+  }
+
+  void _cancel() {
+    _cancelled = true;
+    if (mounted) setState(() => _editing = false);
+  }
+
+  Future<void> _commit() async {
+    if (!_editing || _saving) return;
+    final onSave = widget.onSave;
+    final value = _controller.text.trim();
+    final unchanged = value == widget.editValue.trim();
+    setState(() => _editing = false);
+    if (onSave == null || unchanged) return;
+    _saving = true;
+    try {
+      await onSave(value);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+          SnackBar(content: Text('Could not save tag: $e')),
+        );
+      }
+    } finally {
+      _saving = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (!_editing) {
+      final text = Text(
+        widget.displayText,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: widget.style,
+      );
+      if (widget.onSave == null) return text;
+      return Tooltip(
+        message: widget.tooltip,
+        waitDuration: const Duration(milliseconds: 600),
+        child: MouseRegion(
+          cursor: SystemMouseCursors.text,
+          child: GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTap: _startEditing,
+            child: text,
+          ),
+        ),
+      );
+    }
+
+    return TextField(
+      controller: _controller,
+      focusNode: _focusNode,
+      style: widget.style,
+      maxLines: 1,
+      textInputAction: TextInputAction.done,
+      onSubmitted: (_) => _commit(),
+      decoration: InputDecoration(
+        isCollapsed: true,
+        contentPadding: EdgeInsets.zero,
+        hintText: widget.hintText,
+        hintStyle: widget.style?.copyWith(
+          color: AppColors.accent.withValues(alpha: 0.45),
+        ),
+        enabledBorder: UnderlineInputBorder(
+          borderSide: BorderSide(
+            color: AppColors.accent.withValues(alpha: 0.45),
+          ),
+        ),
+        focusedBorder: const UnderlineInputBorder(
+          borderSide: BorderSide(color: AppColors.glow),
+        ),
+      ),
     );
   }
 }

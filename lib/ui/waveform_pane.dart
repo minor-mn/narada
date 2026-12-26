@@ -279,7 +279,7 @@ class _WaveformPaneState extends State<WaveformPane>
       case _Drag.end:
         setState(() => _end = math.min(1, math.max(snapped, _start + gap)));
       case _Drag.seek:
-        player.seek(_at(f));
+        player.seek(_at(f.clamp(_start, _end)));
       case null:
     }
   }
@@ -436,8 +436,9 @@ class _WaveformPaneState extends State<WaveformPane>
           behavior: HitTestBehavior.opaque,
           // Decide which bar was grabbed from where the pointer went down, not where it started moving.
           dragStartBehavior: DragStartBehavior.down,
-          onTapUp: (d) =>
-              player.seek(_at(_toFraction(d.localPosition.dx, width))),
+          onTapUp: (d) => player.seek(
+            _at(_toFraction(d.localPosition.dx, width).clamp(_start, _end)),
+          ),
           onHorizontalDragStart: (d) => _dragStart(d.localPosition.dx, width),
           onHorizontalDragUpdate: (d) => _dragUpdate(d.localPosition.dx, width),
           onHorizontalDragEnd: (_) => _dragEnd(),

@@ -23,6 +23,17 @@ Waveform fakeWaveform() => Waveform(
   ]),
 );
 
+class _RecordingPlayer extends PlayerController {
+  _RecordingPlayer(super.store);
+
+  final List<Duration> seeks = [];
+
+  @override
+  Future<void> seek(Duration position) async {
+    seeks.add(position);
+  }
+}
+
 void main() {
   late PlayerController player;
 
@@ -201,5 +212,60 @@ void main() {
     await tester.tap(find.byTooltip('Loop: one'));
     await tester.pump();
     expect(player.loopState, LoopState.off);
+  });
+
+  testWidgets('seeking on the waveform is clamped between start and end bars', (
+    tester,
+  ) async {
+    tester.view.physicalSize = const Size(436, 150);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+
+    final store = LibraryStore(persist: false);
+    final pl = store.createPlaylist('Main');
+    store.addTracks(pl.id, [Track(path: '/a.mp3', title: 'a')]);
+    final recorder = _RecordingPlayer(store);
+    addTearDown(recorder.dispose);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildTheme(),
+        home: Scaffold(
+          body: WaveformPane(
+            player: recorder,
+            loadWaveform: (_) async => fakeWaveform(),
+            loadFrameGrid: (_) async => null,
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    final area = tester.getRect(find.byKey(const ValueKey('waveform')));
+    Future<void> drag(double fromX, double toX) async {
+      final g = await tester.startGesture(
+        Offset(area.left + fromX, area.center.dy),
+        kind: PointerDeviceKind.mouse,
+      );
+      await g.moveBy(const Offset(30, 0));
+      await g.moveTo(Offset(area.left + toX, area.center.dy));
+      await g.up();
+      await tester.pumpAndSettle();
+    }
+
+    // Move start to 25% (2.5 s) and end to 75% (7.5 s).
+    // After zoom, 2.5 s is at 80px and 7.5 s is at 320px.
+    await drag(2, 100);
+    await drag(398, 300);
+    expect(find.text('0:02.50 – 0:07.50 (0:05.00)'), findsOneWidget);
+    recorder.seeks.clear();
+
+    // Drag playback position left past the start bar -> clamped to 2.5 s.
+    await drag(200, 10);
+    expect(recorder.seeks.last, const Duration(milliseconds: 2500));
+
+    // Drag playback position right past the end bar -> clamped to 7.5 s.
+    await drag(200, 390);
+    expect(recorder.seeks.last, const Duration(milliseconds: 7500));
   });
 }

@@ -30,6 +30,14 @@ class Track {
   Track copy() =>
       Track(path: path, title: title, artist: artist, durationMs: durationMs);
 
+  Track withMetadata({required String title, required String artist}) => Track(
+    id: id,
+    path: path,
+    title: title,
+    artist: artist,
+    durationMs: durationMs,
+  );
+
   Map<String, dynamic> toJson() => {
     'id': id,
     'path': path,

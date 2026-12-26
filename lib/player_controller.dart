@@ -3,9 +3,11 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:just_audio/just_audio.dart';
+import 'package:path/path.dart' as p;
 
 import 'library_store.dart';
 import 'models.dart';
+import 'mp3_tagger.dart';
 
 enum LoopState { off, all, one }
 
@@ -27,6 +29,7 @@ class PlayerController extends ChangeNotifier {
     ];
     store.addListener(_onStoreChanged);
     _applyLoopMode();
+    _applyVolume();
   }
 
   final LibraryStore store;
@@ -60,6 +63,7 @@ class PlayerController extends ChangeNotifier {
       _player.playing && _player.processingState != ProcessingState.completed;
   bool get loopAll => store.loopAll;
   bool get loopOne => store.loopOne;
+  double get volume => store.volume;
 
   Stream<Duration> get positionStream => _player.positionStream;
   Duration get position => _player.position;
@@ -79,6 +83,32 @@ class PlayerController extends ChangeNotifier {
       LoopState.one => LoopState.off,
     };
     store.setLoop(all: next == LoopState.all, one: next == LoopState.one);
+  }
+
+  void setVolume(double value) {
+    final v = value.clamp(0.0, 1.0).toDouble();
+    unawaited(_player.setVolume(v));
+    store.setVolume(v);
+  }
+
+  /// Writes updated title and artist tags into the mp3 file and updates all
+  /// matching entries in [store].
+  Future<void> updateTrackTags(
+    Track target, {
+    required String title,
+    required String artist,
+  }) async {
+    final cleanTitle = title.trim();
+    final cleanArtist = artist.trim();
+    await writeMp3Tags(target.path, title: cleanTitle, artist: cleanArtist);
+    final displayTitle = cleanTitle.isEmpty
+        ? p.basenameWithoutExtension(target.path)
+        : cleanTitle;
+    store.updateTrackMetadata(
+      target.path,
+      title: displayTitle,
+      artist: cleanArtist,
+    );
   }
 
   Future<void> togglePlay() async {
@@ -238,9 +268,14 @@ class PlayerController extends ChangeNotifier {
     unawaited(_player.setLoopMode(loopOne ? LoopMode.one : LoopMode.off));
   }
 
+  void _applyVolume() {
+    unawaited(_player.setVolume(volume));
+  }
+
   void _onStoreChanged() {
     if (_skipStoreEvents) return;
     _applyLoopMode();
+    _applyVolume();
     if (playlist == null) {
       // The playlist being played was deleted.
       unawaited(_stop());

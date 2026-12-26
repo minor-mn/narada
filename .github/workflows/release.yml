@@ -41,9 +41,11 @@ jobs:
           security create-keychain -p "$kc_pass" "$kc"
           security set-keychain-settings -lut 21600 "$kc"
           security unlock-keychain -p "$kc_pass" "$kc"
+          security list-keychains -d user -s "$kc" login.keychain-db
           security import "$RUNNER_TEMP/signing.p12" -k "$kc" -P "$P12_PASSWORD" -T /usr/bin/codesign
           security set-key-partition-list -S apple-tool:,apple: -s -k "$kc_pass" "$kc" >/dev/null
           rm "$RUNNER_TEMP/signing.p12"
+          security find-identity "$kc"
           codesign --force --deep --preserve-metadata=entitlements --keychain "$kc" -s "Dr.Nitrovic" build/macos/Build/Products/Release/Narada.app
           codesign -dvv build/macos/Build/Products/Release/Narada.app
           codesign --verify --deep --strict build/macos/Build/Products/Release/Narada.app

@@ -1,6 +1,9 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:narada/library_store.dart';
 import 'package:narada/models.dart';
+import 'package:path/path.dart' as p;
 
 void main() {
   late LibraryStore store;
@@ -105,5 +108,43 @@ void main() {
       [for (final t in restored.tracks) t.id],
       [for (final t in pl.tracks) t.id],
     );
+  });
+
+  test('volume clamps to 0..1 and persists across restarts', () async {
+    final dir = await Directory.systemTemp.createTemp('narada_store_test_');
+    addTearDown(() => dir.delete(recursive: true));
+    final file = File(p.join(dir.path, 'library.json'));
+
+    final s1 = LibraryStore(persist: true, file: file);
+    await s1.load();
+    expect(s1.volume, 1.0);
+    s1.setVolume(0.35);
+    expect(s1.volume, 0.35);
+    s1.setVolume(2.0);
+    expect(s1.volume, 1.0);
+    s1.setVolume(-0.5);
+    expect(s1.volume, 0.0);
+    s1.setVolume(0.42);
+    await s1.flush();
+
+    final s2 = LibraryStore(persist: true, file: file);
+    await s2.load();
+    expect(s2.volume, 0.42);
+  });
+
+  test('updateTrackMetadata updates all matching entries while keeping IDs', () {
+    final other = store.createPlaylist('other');
+    final originalId = idOf('b');
+    store.copyTracks(pl.id, {originalId}, other.id);
+    final copiedId = other.tracks.single.id;
+
+    store.updateTrackMetadata('/b.mp3', title: 'New Title', artist: 'New Artist');
+
+    final updated1 = pl.tracks.firstWhere((t) => t.id == originalId);
+    final updated2 = other.tracks.firstWhere((t) => t.id == copiedId);
+    expect(updated1.title, 'New Title');
+    expect(updated1.artist, 'New Artist');
+    expect(updated2.title, 'New Title');
+    expect(updated2.artist, 'New Artist');
   });
 }
