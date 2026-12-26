@@ -10,7 +10,7 @@ import 'models.dart';
 
 /// Holds the playlists and loop settings, and saves them to a JSON file.
 class LibraryStore extends ChangeNotifier {
-  LibraryStore({this.persist = true});
+  LibraryStore({this.persist = true, this.file});
 
   /// Play history: a special playlist that cannot be renamed or deleted.
   /// Its tracks can be removed like those of any other playlist.
@@ -25,17 +25,20 @@ class LibraryStore extends ChangeNotifier {
   String? activePlaylistId;
   bool loopAll = false;
   bool loopOne = false;
+  double volume = 1.0;
 
-  File? _file;
+  File? file;
   Timer? _saveTimer;
 
   Future<void> load() async {
     if (!persist) return;
-    final dir = await getApplicationSupportDirectory();
-    _file = File(p.join(dir.path, 'library.json'));
-    if (!await _file!.exists()) return;
+    if (file == null) {
+      final dir = await getApplicationSupportDirectory();
+      file = File(p.join(dir.path, 'library.json'));
+    }
+    if (!await file!.exists()) return;
     try {
-      final j = jsonDecode(await _file!.readAsString()) as Map<String, dynamic>;
+      final j = jsonDecode(await file!.readAsString()) as Map<String, dynamic>;
       playlists
         ..clear()
         ..addAll([
@@ -45,6 +48,7 @@ class LibraryStore extends ChangeNotifier {
       activePlaylistId = j['activePlaylistId'] as String?;
       loopAll = j['loopAll'] as bool? ?? false;
       loopOne = j['loopOne'] as bool? ?? false;
+      volume = (j['volume'] as num?)?.toDouble().clamp(0.0, 1.0) ?? 1.0;
       // The history's name is fixed, whatever an older file says.
       playlist(historyId)?.name = historyName;
     } on FormatException catch (e) {
@@ -95,6 +99,32 @@ class LibraryStore extends ChangeNotifier {
     loopAll = all;
     loopOne = one;
     _changed();
+  }
+
+  void setVolume(double value) {
+    final v = value.clamp(0.0, 1.0).toDouble();
+    if (volume == v) return;
+    volume = v;
+    _changed();
+  }
+
+  /// Updates title and artist for every track entry pointing to [path].
+  void updateTrackMetadata(
+    String path, {
+    required String title,
+    required String artist,
+  }) {
+    var updated = false;
+    for (final pl in playlists) {
+      for (var i = 0; i < pl.tracks.length; i++) {
+        final t = pl.tracks[i];
+        if (t.path == path && (t.title != title || t.artist != artist)) {
+          pl.tracks[i] = t.withMetadata(title: title, artist: artist);
+          updated = true;
+        }
+      }
+    }
+    if (updated) _changed();
   }
 
   /// Puts tracks opened with "Open files" or a drop at the top of the history.
@@ -174,13 +204,14 @@ class LibraryStore extends ChangeNotifier {
   /// Writes pending changes right away.
   Future<void> flush() async {
     _saveTimer?.cancel();
-    final file = _file;
+    final file = this.file;
     if (file == null) return;
     final json = jsonEncode({
       'playlists': [for (final pl in playlists) pl.toJson()],
       'activePlaylistId': activePlaylistId,
       'loopAll': loopAll,
       'loopOne': loopOne,
+      'volume': volume,
     });
     await file.parent.create(recursive: true);
     final tmp = File('${file.path}.tmp');
